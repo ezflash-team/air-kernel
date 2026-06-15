@@ -384,7 +384,10 @@ u16 IWRAM_CODE Read_FPGA_ver(void)
 	SPI_Enable();	
 	Read_SPI =  *(vu16 *)0x9E00000; 
 	SPI_Disable();
-	SetRompage_MODE(0x0040,SYSTEM_MODE_GAME);//select flash0
+	// Restore OS mode before returning. Leaving the cart in GAME mode (0x0040)
+	// makes the return into this ROM-resident caller fetch from the wrong bank,
+	// which froze the help window (Read_FPGA_ver's only caller).
+	SetRompage_MODE(0x0000,SYSTEM_MODE_OS);//select flash0 (kernel)
 	return Read_SPI;
 }
 // --------------------------------------------------------------------
@@ -519,18 +522,25 @@ void IWRAM_CODE FW_update(u16 DEcard_FW_readver,u16 FW_built_in_ver,void* FWbina
 // --------------------------------------------------------------------
 void IWRAM_CODE Check_FW_update(/*u16 Current_FW_ver,u16 Built_in_ver*/)
 {
-	u16 DEair_FW_readver = 2;//Read_FPGA_ver();
+	u16 DEair_FW_readver = Read_FPGA_ver();
 	u16 DEair_FW_ver = DEair_FW_readver & 0x00FF;
 
 	//check FW
 	scanKeys();
-	u16 keys = keysDown();	
-	//
-	//if((DEair_FW_readver & 0xF000) == 0xC000){
-		//if((DEair_FW_ver < LX16_FW_built_in_ver)   /*|| (keys & KEY_L) */ ){
+	u16 keys = keysDown();
+	(void) keys;   // KEY_L could force a re-flash; left disabled as before
+
+	// Only prompt for an FPGA firmware update when a valid FPGA is present
+	// (version high nibble 0xC) AND its firmware is older than the built-in
+	// bitstream. Previously both gates were commented out and the version read
+	// was stubbed to 2, so FW_update ran on every boot and the firmware-update
+	// screen appeared every time. Re-enabling the real Read_FPGA_ver read is
+	// safe now that it restores OS mode before returning.
+	if((DEair_FW_readver & 0xF000) == 0xC000){
+		if((DEair_FW_ver < LX16_FW_built_in_ver) /*|| (keys & KEY_L)*/ ){
 			FW_update(DEair_FW_readver,LX16_FW_built_in_ver,deair_FW3_bin,deair_FW3_bin_size,LX16_FW_crc32,LX16_wirte_address);
-		//}
-	//}		
+		}
+	}
 }
 // --------------------------------------------------------------------
 static const u32 crc32tab[] = {
